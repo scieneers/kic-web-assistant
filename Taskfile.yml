@@ -214,5 +214,8 @@ tasks:
           fi
     cmds:
       - echo "Deploying Frontend {{.ACR}}/app:{{.VERSION}} to {{.WEB_APP}} ({{.RESOURCE_GROUP}})"
+      # Same as deploy-loader: IaC bootstraps the registry as https://index.docker.io, so point it at
+      # the ACR (plain app setting, so the pull keeps using the managed identity, not the admin user).
+      - az webapp config appsettings set --name {{.WEB_APP}} --resource-group {{.RESOURCE_GROUP}} --settings DOCKER_REGISTRY_SERVER_URL=https://{{.ACR}} -o none
       - az webapp config container set --name {{.WEB_APP}} --resource-group {{.RESOURCE_GROUP}} --container-image-name {{.ACR}}/app:{{.VERSION}}
       - az webapp restart --name {{.WEB_APP}} --resource-group {{.RESOURCE_GROUP}}
