@@ -150,6 +150,12 @@ tasks:
           fi
     cmds:
       - echo "Deploying loader {{.ACR}}/loader:{{.VERSION}} to {{.FUNCTION_APP}} ({{.RESOURCE_GROUP}})"
+      # IaC bootstraps the Function App with registry https://index.docker.io (placeholder image) and
+      # ignores later changes. Without pointing the registry at the ACR, the platform prefixes the image
+      # with index.docker.io and the pull fails (ImageNotFoundFailure). Set as a plain app setting on
+      # purpose: `container set --registry-server <acr>` would look up and store the ACR admin password
+      # instead of pulling with the managed identity.
+      - az functionapp config appsettings set --name {{.FUNCTION_APP}} --resource-group {{.RESOURCE_GROUP}} --settings DOCKER_REGISTRY_SERVER_URL=https://{{.ACR}} -o none
       - az functionapp config container set --name {{.FUNCTION_APP}} --resource-group {{.RESOURCE_GROUP}} --image {{.ACR}}/loader:{{.VERSION}}
       - az functionapp restart --name {{.FUNCTION_APP}} --resource-group {{.RESOURCE_GROUP}}
 
