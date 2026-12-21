@@ -1,0 +1,64 @@
+name: Build and Push Prod Images
+
+# Builds the three images from main into the prod ACR (kicacrprod).
+# Nothing is deployed: rollout stays manual via `task deploy-* ENV=prod -- <sha>`.
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# OIDC login, no stored secret. The Azure side (identity kic-uai-github-build-prod,
+# AcrPush on kicacrprod, federated credential for refs/heads/main) lives in the
+# IaC repo (environments/github_build.tf). IDs below are not secrets.
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  REGISTRY: kicacrprod.azurecr.io
+  ACR_NAME: kicacrprod
+  AZURE_CLIENT_ID: 74ea216c-b5f3-4c8d-acb8-06ae37d4e762
+  AZURE_TENANT_ID: c6ff58bc-993e-4bdb-8d10-6013e2cd361f
+  AZURE_SUBSCRIPTION_ID: a71b26da-ea99-4b6f-9e0d-2e8d7ddbe9ad
+
+jobs:
+  build-and-push:
+    name: Build & Push ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - image: app
+            dockerfile: src/frontend/Dockerfile
+          - image: rest-api
+            dockerfile: src/api/Dockerfile
+          - image: loader
+            dockerfile: src/loaders/Dockerfile
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set short SHA
+        id: vars
+        run: echo "sha_short=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Login to Azure Container Registry
+        run: az acr login --name ${{ env.ACR_NAME }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: true
+          platforms: linux/amd64
+          tags: ${{ env.REGISTRY }}/${{ matrix.image }}:${{ steps.vars.outputs.sha_short }}
