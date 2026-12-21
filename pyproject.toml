@@ -22,7 +22,7 @@ dependencies = [
     "langgraph-checkpoint>=2.0.0,<3",
     "langgraph-cli>=0.1.0,<1",
     "openai~=2.15.0",
-    "python-dotenv~=1.0.1",
+    "python-dotenv>=1.2.2,<2",
     # Self hosting llms
     "webvtt-py~=0.4.6",
     # Monitoring
@@ -52,7 +52,7 @@ api = [
 azfunction = [
     "azure-functions>=1.21.3,<2",
     "azure-functions-durable>=1.2.9,<2",
-    "requests~=2.32.5",
+    "requests>=2.33.0,<3",
     "beautifulsoup4~=4.12.2",
     "azure-storage-blob>=12.26.0,<13",
 ]
