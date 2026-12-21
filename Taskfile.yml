@@ -141,6 +141,8 @@ tasks:
       ACR: 'kicacr{{.ENV | default "dev"}}.azurecr.io'
       RESOURCE_GROUP: 'kic-aichat-{{.ENV | default "dev"}}'
       FUNCTION_APP: 'kic-dataloader-{{.ENV | default "dev"}}'
+      # Explicit per ENV, so a deploy never lands in whatever subscription happens to be active.
+      SUBSCRIPTION: '{{if eq (.ENV | default "dev") "prod"}}SV-KIC-2030{{else}}SV-KIC-HUB-BW{{end}}'
       VERSION:
         sh: |
           if [ -n "{{.CLI_ARGS}}" ]; then
@@ -149,15 +151,15 @@ tasks:
             git rev-parse --short HEAD
           fi
     cmds:
-      - echo "Deploying loader {{.ACR}}/loader:{{.VERSION}} to {{.FUNCTION_APP}} ({{.RESOURCE_GROUP}})"
+      - echo "Deploying loader {{.ACR}}/loader:{{.VERSION}} to {{.FUNCTION_APP}} ({{.RESOURCE_GROUP}}, {{.SUBSCRIPTION}})"
       # IaC bootstraps the Function App with registry https://index.docker.io (placeholder image) and
       # ignores later changes. Without pointing the registry at the ACR, the platform prefixes the image
       # with index.docker.io and the pull fails (ImageNotFoundFailure). Set as a plain app setting on
       # purpose: `container set --registry-server <acr>` would look up and store the ACR admin password
       # instead of pulling with the managed identity.
-      - az functionapp config appsettings set --name {{.FUNCTION_APP}} --resource-group {{.RESOURCE_GROUP}} --settings DOCKER_REGISTRY_SERVER_URL=https://{{.ACR}} -o none
-      - az functionapp config container set --name {{.FUNCTION_APP}} --resource-group {{.RESOURCE_GROUP}} --image {{.ACR}}/loader:{{.VERSION}}
-      - az functionapp restart --name {{.FUNCTION_APP}} --resource-group {{.RESOURCE_GROUP}}
+      - az functionapp config appsettings set --subscription {{.SUBSCRIPTION}} --name {{.FUNCTION_APP}} --resource-group {{.RESOURCE_GROUP}} --settings DOCKER_REGISTRY_SERVER_URL=https://{{.ACR}} -o none
+      - az functionapp config container set --subscription {{.SUBSCRIPTION}} --name {{.FUNCTION_APP}} --resource-group {{.RESOURCE_GROUP}} --image {{.ACR}}/loader:{{.VERSION}}
+      - az functionapp restart --subscription {{.SUBSCRIPTION}} --name {{.FUNCTION_APP}} --resource-group {{.RESOURCE_GROUP}}
 
   deploy-api:
     desc: "Promote a api image to the API WebApp. Usage: task deploy-api ENV=dev [-- <version>]"
@@ -166,6 +168,8 @@ tasks:
       ACR: 'kicacr{{.ENV | default "dev"}}.azurecr.io'
       RESOURCE_GROUP: 'kic-aichat-{{.ENV | default "dev"}}'
       WEB_APP: 'kic-restapi-{{.ENV | default "dev"}}'
+      # Explicit per ENV, so a deploy never lands in whatever subscription happens to be active.
+      SUBSCRIPTION: '{{if eq (.ENV | default "dev") "prod"}}SV-KIC-2030{{else}}SV-KIC-HUB-BW{{end}}'
       SITECONTAINERS_API_VERSION: "2023-12-01"
       VERSION:
         sh: |
@@ -175,7 +179,7 @@ tasks:
             git rev-parse --short HEAD
           fi
     cmds:
-      - echo "Deploying api {{.ACR}}/rest-api:{{.VERSION}} to {{.WEB_APP}} ({{.RESOURCE_GROUP}})"
+      - echo "Deploying api {{.ACR}}/rest-api:{{.VERSION}} to {{.WEB_APP}} ({{.RESOURCE_GROUP}}, {{.SUBSCRIPTION}})"
       - |
         # The site runs in sitecontainers mode (converted by the IaC repo's
         # convert-to-sitecontainers.sh so the Redis sidecar gets scheduled).
@@ -185,7 +189,7 @@ tasks:
         # PATCH only the image on the existing main sitecontainer entry via
         # the same ARM API scripts/deploy-sidecar.sh (IaC repo) uses for
         # Redis, preserving isMain/authType/userManagedIdentityClientId.
-        SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+        SUBSCRIPTION_ID=$(az account show --subscription {{.SUBSCRIPTION}} --query id -o tsv)
         BASE_URI="https://management.azure.com/subscriptions/${SUBSCRIPTION_ID}/resourceGroups/{{.RESOURCE_GROUP}}/providers/Microsoft.Web/sites/{{.WEB_APP}}/sitecontainers"
         LIST=$(az rest --method GET --uri "${BASE_URI}?api-version={{.SITECONTAINERS_API_VERSION}}")
         MAIN_NAME=$(echo "$LIST" | jq -r '.value[] | select(.properties.isMain==true) | .name')
@@ -196,7 +200,7 @@ tasks:
         CURRENT=$(az rest --method GET --uri "${BASE_URI}/${MAIN_NAME}?api-version={{.SITECONTAINERS_API_VERSION}}")
         NEW_BODY=$(echo "$CURRENT" | jq --arg img "{{.ACR}}/rest-api:{{.VERSION}}" '{properties: (.properties + {image: $img})}')
         az rest --method PUT --uri "${BASE_URI}/${MAIN_NAME}?api-version={{.SITECONTAINERS_API_VERSION}}" --body "$NEW_BODY"
-      - az webapp restart --name {{.WEB_APP}} --resource-group {{.RESOURCE_GROUP}}
+      - az webapp restart --subscription {{.SUBSCRIPTION}} --name {{.WEB_APP}} --resource-group {{.RESOURCE_GROUP}}
 
   deploy-frontend:
     desc: "Promote a frontend image to the Frontend WebApp. Usage: task deploy-frontend ENV=dev [-- <version>]"
@@ -205,6 +209,8 @@ tasks:
       ACR: 'kicacr{{.ENV | default "dev"}}.azurecr.io'
       RESOURCE_GROUP: 'kic-aichat-{{.ENV | default "dev"}}'
       WEB_APP: 'kic-frontend-{{.ENV | default "dev"}}'
+      # Explicit per ENV, so a deploy never lands in whatever subscription happens to be active.
+      SUBSCRIPTION: '{{if eq (.ENV | default "dev") "prod"}}SV-KIC-2030{{else}}SV-KIC-HUB-BW{{end}}'
       VERSION:
         sh: |
           if [ -n "{{.CLI_ARGS}}" ]; then
@@ -213,9 +219,9 @@ tasks:
             git rev-parse --short HEAD
           fi
     cmds:
-      - echo "Deploying Frontend {{.ACR}}/app:{{.VERSION}} to {{.WEB_APP}} ({{.RESOURCE_GROUP}})"
+      - echo "Deploying Frontend {{.ACR}}/app:{{.VERSION}} to {{.WEB_APP}} ({{.RESOURCE_GROUP}}, {{.SUBSCRIPTION}})"
       # Same as deploy-loader: IaC bootstraps the registry as https://index.docker.io, so point it at
       # the ACR (plain app setting, so the pull keeps using the managed identity, not the admin user).
-      - az webapp config appsettings set --name {{.WEB_APP}} --resource-group {{.RESOURCE_GROUP}} --settings DOCKER_REGISTRY_SERVER_URL=https://{{.ACR}} -o none
-      - az webapp config container set --name {{.WEB_APP}} --resource-group {{.RESOURCE_GROUP}} --container-image-name {{.ACR}}/app:{{.VERSION}}
-      - az webapp restart --name {{.WEB_APP}} --resource-group {{.RESOURCE_GROUP}}
+      - az webapp config appsettings set --subscription {{.SUBSCRIPTION}} --name {{.WEB_APP}} --resource-group {{.RESOURCE_GROUP}} --settings DOCKER_REGISTRY_SERVER_URL=https://{{.ACR}} -o none
+      - az webapp config container set --subscription {{.SUBSCRIPTION}} --name {{.WEB_APP}} --resource-group {{.RESOURCE_GROUP}} --container-image-name {{.ACR}}/app:{{.VERSION}}
+      - az webapp restart --subscription {{.SUBSCRIPTION}} --name {{.WEB_APP}} --resource-group {{.RESOURCE_GROUP}}
